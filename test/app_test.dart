@@ -146,12 +146,23 @@ void main() {
     await pump(t, DemoApi(pause: const Duration(days: 600)));
     await t.tap(find.text('Verlauf'));
     await t.pumpAndSettle();
-    // Leere Zeiträume sind gesperrt, der erste mit Begegnungen ist gewählt.
+    // Leere Zeiträume bleiben wählbar und erklären sich.
     int shown() => t.widget<TtrChart>(find.byType(TtrChart)).events.length;
     final threeYears = shown();
-    await t.tap(find.text('1 Jahr'));
+    for (final r in ['6 Mon.', '1 Jahr']) {
+      await t.tap(find.text(r));
+      await t.pumpAndSettle();
+      expect(find.byType(TtrChart), findsNothing);
+      expect(find.textContaining('keine Begegnungen'), findsOneWidget);
+    }
+    await t.tap(find.text('3 Jahre'));
     await t.pumpAndSettle();
     expect(shown(), threeYears);
+    await t.tap(find.text('1 Jahr'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Alles anzeigen'));
+    await t.pumpAndSettle();
+    expect(shown(), 130);
     await t.tap(find.text('Alles'));
     await t.pumpAndSettle();
     expect(shown(), 130);
@@ -394,6 +405,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(TtrChart), findsOneWidget);
     expect(find.byType(TabBar), findsOneWidget);
+  });
+
+  testWidgets('Leerer Zeitraum im Vollbild beendet das Vollbild', (t) async {
+    await pump(t, DemoApi(pause: const Duration(days: 600)));
+    await t.tap(find.text('Verlauf'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Diagramm im Vollbild'));
+    phone(t, const Size(915, 412));
+    await t.pumpAndSettle();
+    await t.tap(find.text('3 Jahre'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('1 Jahr'));
+    await t.pumpAndSettle();
+    phone(t, const Size(412, 915));
+    await t.pumpAndSettle();
+    expect(find.textContaining('keine Begegnungen'), findsOneWidget);
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   test('Begegnung: Liga, Paarung und Saison', () {

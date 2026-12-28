@@ -183,6 +183,8 @@ class _PlayerPageState extends State<PlayerPage>
     final before = _shown.isEmpty ? null : _shown[_selected];
     _range = range;
     _shown = range.of(_all);
+    // Ohne Diagramm gibt es kein Vollbild.
+    if (_forced && _shown.length < 2) _force(false);
     final i = before == null ? -1 : _shown.indexOf(before);
     _selected = i < 0 ? _shown.length - 1 : i;
     _loadSelected();
@@ -385,9 +387,6 @@ class _PlayerPageState extends State<PlayerPage>
   // ---- Verlauf ----
 
   Widget _course(BuildContext context) {
-    if (_shown.isEmpty) {
-      return const Notice(text: 'Zu diesen Begegnungen fehlen die Punkte.');
-    }
     final theme = Theme.of(context).textTheme;
     final won = _shown.fold(0, (s, e) => s + e.won);
     final lost = _shown.fold(0, (s, e) => s + e.lost);
@@ -415,64 +414,69 @@ class _PlayerPageState extends State<PlayerPage>
       children: [
         Choice(
           options: [
-            for (final r in _Range.values)
-              option(
-                r,
-                r.label,
-                spoken: r.spoken,
-                enabled: r.of(_all).isNotEmpty,
-              ),
+            for (final r in _Range.values) option(r, r.label, spoken: r.spoken),
           ],
           selected: _range,
           onChanged: (r) => setState(() => _show(r)),
         ),
         const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Row(
-                    children: [
-                      figure(
-                        signed(delta),
-                        'TTR-Punkte',
-                        color: resultColor(context, delta),
-                      ),
-                      figure(
-                        '$won:$lost',
-                        'Einzelbilanz',
-                        spoken: '$won Siege, $lost Niederlagen',
-                      ),
-                      if (_shown.length > 1 &&
-                          MediaQuery.sizeOf(context).shortestSide < 500)
-                        IconButton(
-                          tooltip: 'Diagramm im Vollbild',
-                          icon: const Icon(Icons.fullscreen),
-                          onPressed: () => _force(true),
+        if (_shown.isEmpty)
+          Card(
+            child: Hint(
+              'In diesem Zeitraum gab es keine Begegnungen. '
+              'Die letzte war am ${formatDay(_all.last.date)}.',
+              action: 'Alles anzeigen',
+              onAction: () => setState(() => _show(_Range.all)),
+            ),
+          )
+        else ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Row(
+                      children: [
+                        figure(
+                          signed(delta),
+                          'TTR-Punkte',
+                          color: resultColor(context, delta),
                         ),
-                    ],
+                        figure(
+                          '$won:$lost',
+                          'Einzelbilanz',
+                          spoken: '$won Siege, $lost Niederlagen',
+                        ),
+                        if (_shown.length > 1 &&
+                            MediaQuery.sizeOf(context).shortestSide < 500)
+                          IconButton(
+                            tooltip: 'Diagramm im Vollbild',
+                            icon: const Icon(Icons.fullscreen),
+                            onPressed: () => _force(true),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                if (_shown.length < 2)
-                  Text(
-                    'Ein Diagramm gibt es ab zwei Begegnungen.',
-                    style: theme.bodyMedium,
-                  )
-                else
-                  SizedBox(height: wide ? 280 : 196, child: _chart()),
-              ],
+                  if (_shown.length < 2)
+                    Text(
+                      'Ein Diagramm gibt es ab zwei Begegnungen.',
+                      style: theme.bodyMedium,
+                    )
+                  else
+                    SizedBox(height: wide ? 280 : 196, child: _chart()),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        ConstrainedBox(
-          key: _resultKey,
-          constraints: BoxConstraints(minHeight: _resultHeight),
-          child: _result(context),
-        ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            key: _resultKey,
+            constraints: BoxConstraints(minHeight: _resultHeight),
+            child: _result(context),
+          ),
+        ],
       ],
     );
   }
@@ -557,11 +561,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onSelected: (r) => setState(() => _show(r)),
                       itemBuilder: (_) => [
                         for (final r in _Range.values)
-                          PopupMenuItem(
-                            value: r,
-                            enabled: r.of(_all).isNotEmpty,
-                            child: Text(r.spoken),
-                          ),
+                          PopupMenuItem(value: r, child: Text(r.spoken)),
                       ],
                       child: SizedBox(
                         height: 48,
