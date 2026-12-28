@@ -1,0 +1,474 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mytischtennis/main.dart';
+import 'package:mytischtennis/src/app_state.dart';
+import 'package:mytischtennis/src/demo_api.dart';
+import 'package:mytischtennis/src/models.dart';
+import 'package:mytischtennis/src/ttr_chart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _CountingApi extends DemoApi {
+  int calls = 0;
+
+  @override
+  Future<List<SingleMatch>> matches(
+    TtrEvent event,
+    Player player, {
+    required bool own,
+  }) {
+    if (!own) calls++;
+    return super.matches(event, player, own: own);
+  }
+}
+
+void phone(WidgetTester t, Size size) {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+}
+
+/// Premium-Konto, aber es gibt überall nur Q-TTR.
+class _OnlyQttrApi extends DemoApi {
+  @override
+  Future<Json?> profile() async => {...?await super.profile(), 'ttr': null};
+
+  @override
+  Future<Points> points(Player player) async {
+    final p = await super.points(player);
+    return (ttr: null, qttr: p.qttr, club: p.club);
+  }
+
+  @override
+  Future<TtrHistory?> history(Player player, {required bool own}) async {
+    final h = await super.history(player, own: own);
+    return TtrHistory({
+      'event': [
+        for (final e in h!.events)
+          {...e.json, 'ttr_after': null, 'ttr_delta': null},
+      ],
+    });
+  }
+}
+
+Future<AppState> pump(WidgetTester t, DemoApi api) async {
+  if (t.view.physicalSize == const Size(2400, 1800)) {
+    phone(t, const Size(420, 1000));
+  }
+  SharedPreferences.setMockInitialValues({});
+  final state = AppState(api, await SharedPreferences.getInstance());
+  await t.pumpWidget(TtrApp(state: state, website: const Text('WEB')));
+  await t.pumpAndSettle();
+  return state;
+}
+
+String myPoints(WidgetTester t) =>
+    t.widget<Text>(find.byKey(const Key('points')).last).data!;
+
+void main() {
+  test('Spieler-IDs werden unabhängig vom Präfix verglichen', () {
+    expect(playerKey('NU123'), playerKey('123'));
+    expect(playerKey('NU00123'), '123');
+    // 1234567 << 3 = 0x96B438, Quersumme 28 = 0x1C
+    expect(encodedPlayerId('NU1234567'), 'P96B4381C');
+    expect(playerKey('P96B4381C'), '1234567');
+  });
+
+  test('Ranglistenzeile: fedRank sind die Punkte', () {
+    final p = Player.fromRanking({
+      'personId': 'NU7', 'firstname': 'A', 'lastname': 'B', //
+      'clubName': 'C', 'fedRank': 1500, 'rank': 3,
+    });
+    expect((p.name, p.club, p.points), ('A B', 'C', 1500));
+  });
+
+  test('Doppelt genannte Personen erscheinen einmal', () {
+    final list = distinctPlayers([
+      Player(id: 'NU1', name: 'A'),
+      Player(id: 'NU2', name: 'B'),
+      Player(id: 'NU01', name: 'A'),
+    ]);
+    expect(list.map((p) => p.name), ['A', 'B']);
+  });
+
+  test('Anonyme Personen werden erkannt', () {
+    final keys = hiddenKeys([
+      {'clickTTId': 'NU12'},
+      {'clickTTId': 'P96B4381C'},
+      '34',
+      null,
+    ]);
+    expect(keys, {'12', '1234567', '34'});
+  });
+
+  test('Einzel werden in jeder Verschachtelung gefunden', () {
+    final list = [
+      {'own_sets': 3},
+    ];
+    expect(asMatchList({'event_id': 1, 'match': list}), hasLength(1));
+    expect(asMatchList(list), hasLength(1));
+    expect(asMatchList({'error': 'x'}), isEmpty);
+    expect(asMatchList(null), isEmpty);
+  });
+
+  testWidgets('eigene Punkte, Mannschaft mit Punkten, Verein', (t) async {
+    await pump(t, DemoApi());
+    expect(myPoints(t), '1542');
+    expect(find.text('Erwachsene'), findsOneWidget);
+    expect(find.text('1688'), findsOneWidget); // aus der Vereinsliste ergänzt
+    await t.tap(find.text('Verein'));
+    await t.pumpAndSettle();
+    expect(find.text('8 Personen'), findsOneWidget);
+  });
+
+  testWidgets('nach langer Pause sind trotzdem Spiele zu sehen', (t) async {
+    await pump(t, DemoApi(pause: const Duration(days: 600)));
+    await t.tap(find.text('Verlauf'));
+    await t.pumpAndSettle();
+    expect(find.byType(TtrChart), findsOneWidget);
+    expect(find.text('Toni Test'), findsWidgets);
+  });
+
+  testWidgets('Basis-Mitglieder sehen die Q-TTR', (t) async {
+    await pump(t, DemoApi(premium: false));
+    expect(myPoints(t), '1529');
+  });
+
+  testWidgets('nur Q-TTR: eigene Seite und Gegner bleiben benutzbar', (
+    t,
+  ) async {
+    await pump(t, _OnlyQttrApi());
+    expect(myPoints(t), '1529');
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(myPoints(t), '1529');
+    // Kein leeres Diagramm und keine erfundene Bilanz von ±0.
+    expect(find.byType(TtrChart), findsNothing);
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.text('±0'), findsNothing);
+    expect(find.textContaining('Saison 20'), findsWidgets);
+    await t.tap(find.text('Toni Test').first);
+    await t.pumpAndSettle();
+    expect(myPoints(t), '1675');
+    expect(find.textContaining('Saison 20'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Basis-Konto: eigene Begegnungen ohne Diagramm', (t) async {
+    await pump(t, DemoApi(premium: false));
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    expect(myPoints(t), '1529');
+    expect(find.byType(TtrChart), findsNothing);
+    expect(find.textContaining('Saison 20'), findsWidgets);
+    expect(find.text('Toni Test'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Suche findet Personen und Vereine', (t) async {
+    await pump(t, DemoApi());
+    await t.tap(find.text('Suche'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'ab');
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Mindestens 3'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), 'muster');
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+    expect(find.text('Personen 3'), findsOneWidget);
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    expect(find.text('1675'), findsOneWidget);
+    await t.tap(find.byTooltip('Zurück'));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Vereine 1'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('DEMO'));
+    await t.pumpAndSettle();
+    expect(find.text('Charlie Modell'), findsOneWidget);
+  });
+
+  testWidgets('Verlauf: vom eigenen über Gegner zu Gegner', (t) async {
+    t.view.physicalSize = const Size(420, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await pump(t, DemoApi());
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    expect(find.byType(TtrChart), findsOneWidget);
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    expect(find.byType(TtrChart), findsOneWidget);
+    expect(myPoints(t), '1688');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Robin Probe'));
+    await t.pumpAndSettle();
+    expect(myPoints(t), '1615');
+    expect(find.byType(TtrChart), findsOneWidget);
+    // Zurück an den Anfang, aus jeder Tiefe.
+    expect(find.byTooltip('Zum Anfang'), findsOneWidget);
+    for (final r in ['Letzte 20', 'Letzte 100', 'Alle']) {
+      await t.tap(find.text(r));
+      await t.pumpAndSettle();
+    }
+    expect(t.takeException(), isNull);
+    await t.tap(find.byTooltip('Zum Anfang'));
+    await t.pumpAndSettle();
+    expect(myPoints(t), '1542');
+    expect(find.text('Erwachsene'), findsOneWidget);
+  });
+
+  testWidgets('Wischen im Diagramm zeigt die Begegnung darunter', (t) async {
+    await pump(t, DemoApi());
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    String selected() =>
+        t.widget<Text>(find.byKey(const Key('selected'))).data!;
+    expect(selected(), 'TTR 1542');
+    final chart = t.getRect(find.byType(TtrChart));
+    final g = await t.startGesture(chart.centerRight - const Offset(12, 0));
+    final seen = <String>{};
+    for (var i = 0; i < 25; i++) {
+      await g.moveBy(const Offset(-10, 0));
+      await t.pump();
+      seen.add(selected());
+    }
+    expect(seen.length, greaterThan(8));
+    await g.up();
+    await t.pumpAndSettle();
+    // Die Auswahl bleibt stehen und lässt sich genau nachstellen.
+    final before = selected();
+    expect(before, isNot('TTR 1542'));
+    TtrChart c() => t.widget(find.byType(TtrChart));
+    final i = c().selected;
+    await t.ensureVisible(find.byTooltip('Nächste Begegnung'));
+    await t.tap(find.byTooltip('Nächste Begegnung'));
+    await t.pumpAndSettle();
+    expect(c().selected, i + 1);
+  });
+
+  testWidgets('Quer füllt das Diagramm den Bildschirm, Auswahl bleibt', (
+    t,
+  ) async {
+    await pump(t, DemoApi());
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    await t.tapAt(t.getCenter(find.byType(TtrChart)));
+    await t.pumpAndSettle();
+    String selected() =>
+        t.widget<Text>(find.byKey(const Key('selected'))).data!;
+    final before = selected();
+    phone(t, const Size(915, 412));
+    await t.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(selected(), before);
+    await t.tapAt(t.getCenter(find.byType(TtrChart)) + const Offset(150, 0));
+    await t.pumpAndSettle();
+    expect(selected(), isNot(before));
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    expect(find.byType(TtrChart), findsOneWidget);
+    phone(t, const Size(412, 915));
+    await t.pumpAndSettle();
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Wischen fragt fremde Einzel erst nach kurzer Ruhe ab', (
+    t,
+  ) async {
+    final api = _CountingApi();
+    await pump(t, api);
+    await t.tap(find.text('Toni Test'));
+    await t.pump();
+    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    final start = api.calls;
+    final chart = t.getRect(find.byType(TtrChart));
+    final g = await t.startGesture(chart.centerRight - const Offset(12, 0));
+    for (var i = 0; i < 25; i++) {
+      await g.moveBy(const Offset(-10, 0));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    expect(api.calls, start);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(api.calls, start + 1);
+    await g.up();
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('Begegnungen: nach Saison, fremde zum Aufklappen', (t) async {
+    await pump(t, DemoApi());
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Begegnungen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Saison 20'), findsWidgets);
+    expect(find.text('Robin Probe'), findsNothing);
+    await t.tap(find.text('TTC Musterstadt : SV Vorlage III').first);
+    await t.pumpAndSettle();
+    expect(find.text('Robin Probe'), findsOneWidget);
+  });
+
+  testWidgets('Ältere Saisons sind zu und klappen auf', (t) async {
+    await pump(t, DemoApi());
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Begegnungen'));
+    await t.pumpAndSettle();
+    expect(find.text('Toni Test'), findsWidgets);
+    await t.tap(find.textContaining('Saison 20').first);
+    await t.pumpAndSettle();
+    expect(find.text('Toni Test'), findsNothing);
+    expect(find.textContaining('Saison 20').evaluate().length, greaterThan(3));
+    await t.tap(find.textContaining('Saison 20').at(1));
+    await t.pumpAndSettle();
+    expect(find.text('Toni Test'), findsWidgets);
+  });
+
+  testWidgets('Vollbild per Knopf, Zurück schließt nur das Vollbild', (
+    t,
+  ) async {
+    final calls = <Object?>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (c) async {
+        if (c.method == 'SystemChrome.setPreferredOrientations') {
+          calls.add(c.arguments);
+        }
+        return null;
+      },
+    );
+    await pump(t, DemoApi());
+    await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Diagramm im Vollbild'));
+    expect(calls.last, hasLength(2));
+    phone(t, const Size(915, 412));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Letzte 50'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Alle').last);
+    await t.pumpAndSettle();
+    expect(t.widget<TtrChart>(find.byType(TtrChart)).events, hasLength(130));
+    await t.binding.handlePopRoute();
+    expect(calls.last, isEmpty);
+    phone(t, const Size(412, 915));
+    await t.pumpAndSettle();
+    expect(find.byType(TtrChart), findsOneWidget);
+    expect(find.byType(TabBar), findsOneWidget);
+  });
+
+  test('Begegnung: Liga, Paarung und Saison', () {
+    final e = TtrEvent({
+      'event_name': 'BKA | SV A II  : TSV B',
+      'event_date_time': '2025-04-11 20:00:00',
+    });
+    expect((e.league, e.title, e.season), ('BKA', 'SV A II : TSV B', 2024));
+    expect(TtrEvent({'event_name': 'Turnier'}).league, isNull);
+  });
+
+  testWidgets('ohne Premium kein fremder Verlauf', (t) async {
+    await pump(t, DemoApi(premium: false));
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('nur Premium'), findsOneWidget);
+    expect(find.byType(TtrChart), findsNothing);
+  });
+
+  testWidgets('Suche meldet Verbindungsfehler', (t) async {
+    final api = DemoApi();
+    await pump(t, api);
+    api.offline = true;
+    await t.tap(find.text('Suche'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'muster');
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Keine Verbindung'), findsOneWidget);
+  });
+
+  testWidgets('Anmeldung führt zur Webseite und zurück', (t) async {
+    final api = DemoApi(loggedIn: false);
+    await pump(t, api);
+    await t.tap(find.textContaining('mytischtennis.de anmelden'));
+    await t.pumpAndSettle();
+    expect(find.text('WEB'), findsOneWidget);
+    api.loggedIn = true;
+    await t.tap(find.text('Fertig'));
+    await t.pumpAndSettle();
+    expect(find.text('WEB'), findsNothing);
+    expect(myPoints(t), '1542');
+  });
+
+  testWidgets('offline bleiben Punkte sichtbar, Abmelden löscht sie', (
+    t,
+  ) async {
+    final api = DemoApi();
+    final s = await pump(t, api);
+    api.offline = true;
+    await s.refresh();
+    expect(s.error, contains('Keine Verbindung'));
+    final prefs = await SharedPreferences.getInstance();
+    expect(AppState(api, prefs).profile?.ttr, 1542);
+    await s.logout();
+    expect(AppState(api, prefs).loggedIn, isFalse);
+    await t.pumpAndSettle();
+    expect(find.textContaining('mytischtennis.de anmelden'), findsOneWidget);
+  });
+
+  for (final (size, scale) in const [
+    (Size(320, 640), 1.0),
+    (Size(320, 640), 2.0),
+    (Size(1024, 1366), 1.0),
+    (Size(844, 390), 1.3),
+  ]) {
+    testWidgets('Layout hält bei $size mit Schrift x$scale', (t) async {
+      t.view.physicalSize = size;
+      t.view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(t, DemoApi(stress: true));
+      await t.tap(find.text('Verein'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
+      await t.pumpAndSettle();
+      if (size.height < 500) {
+        // Quer: Diagramm im Vollbild, danach hochkant weiter.
+        expect(find.byType(TabBar), findsNothing);
+        expect(
+          t.getSize(find.byType(TtrChart)).width,
+          greaterThanOrEqualTo(780),
+        );
+        expect(t.takeException(), isNull);
+        t.view.physicalSize = Size(size.height, size.width);
+        await t.pumpAndSettle();
+      }
+      // Alle Zustände beider Seiten einmal zeichnen.
+      final list = find.byType(CustomScrollView).last;
+      for (var i = 0; i < 6; i++) {
+        await t.drag(list, const Offset(0, -150));
+        await t.pumpAndSettle();
+      }
+      expect(find.text('Toni Test', skipOffstage: false), findsWidgets);
+      await t.drag(list, const Offset(0, 2000));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Begegnungen'));
+      await t.tap(find.text('Begegnungen'));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 6; i++) {
+        await t.drag(list, const Offset(0, -150));
+        await t.pumpAndSettle();
+      }
+      expect(find.textContaining('Saison', skipOffstage: false), findsWidgets);
+      expect(t.takeException(), isNull);
+    });
+  }
+}
