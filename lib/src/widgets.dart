@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'calculator.dart';
 import 'models.dart';
 import 'player_page.dart';
 import 'theme.dart';
@@ -127,6 +128,17 @@ class PlayerName extends StatelessWidget {
   );
 }
 
+/// Beendet die Auswahl von Gegnern, auch aus einem Verein heraus.
+class PickDone extends StatelessWidget {
+  const PickDone({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => Navigator.popUntil(context, (r) => r.isFirst),
+    child: const Text('Fertig'),
+  );
+}
+
 /// Zeile einer Personenliste.
 class PlayerTile extends StatelessWidget {
   const PlayerTile({
@@ -135,14 +147,23 @@ class PlayerTile extends StatelessWidget {
     required this.state,
     this.position,
     this.showClub = false,
+    this.pick,
   });
+
+  /// Antippen wählt die Person für den Rechner, statt ihre Seite zu öffnen.
+  final Calculator? pick;
   final Player player;
   final AppState state;
   final int? position;
   final bool showClub;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => pick == null
+      ? _row(context)
+      : ListenableBuilder(listenable: pick!, builder: (c, _) => _row(c));
+
+  Widget _row(BuildContext context) {
+    final picked = pick?.contains(player) ?? false;
     final theme = Theme.of(context).textTheme;
     final isMe = state.isMe(player);
     final inset = pageInset(context);
@@ -156,11 +177,25 @@ class PlayerTile extends StatelessWidget {
       child: Material(
         color: isMe ? meTint(context) : Colors.transparent,
         child: InkWell(
-          onTap: () => PlayerPage.open(context, state, player),
+          onTap: pick == null
+              ? () => PlayerPage.open(context, state, player)
+              : isMe
+              ? null
+              : () => pick!.toggle(player),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
+                if (pick != null) ...[
+                  Icon(
+                    picked ? Icons.check_circle : Icons.circle_outlined,
+                    semanticLabel: picked ? 'Ausgewählt' : 'Nicht ausgewählt',
+                    color: isMe
+                        ? Colors.transparent
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 if (position != null) ...[
                   SizedBox(
                     width: numberWidth,

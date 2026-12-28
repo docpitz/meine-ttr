@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'calculator_page.dart';
 import 'my_page.dart';
 import 'mytt_api.dart';
 import 'search_page.dart';
@@ -119,6 +120,8 @@ class _HomeState extends State<Home> {
                 ? ''
                 : _tab == 1
                 ? 'Suche'
+                : _tab == 2
+                ? 'TTR-Rechner'
                 : 'Meine Punkte',
           ),
           actions: [
@@ -132,6 +135,12 @@ class _HomeState extends State<Home> {
               )
             else if (website)
               TextButton(onPressed: _checkLogin, child: const Text('Fertig')),
+            if (state.loggedIn && _tab == 2)
+              IconButton(
+                tooltip: 'Zurücksetzen',
+                icon: const Icon(Icons.restart_alt),
+                onPressed: state.calculator.reset,
+              ),
             if (state.loggedIn && _tab == 0)
               PopupMenuButton<void>(
                 tooltip: 'Mehr',
@@ -153,7 +162,7 @@ class _HomeState extends State<Home> {
           bottom: false,
           child: IndexedStack(
             index: website
-                ? 2
+                ? 3
                 : state.loggedIn
                 ? _tab
                 : 0,
@@ -164,6 +173,7 @@ class _HomeState extends State<Home> {
               state.loggedIn
                   ? SearchPage(key: _searchKey, state: state)
                   : const SizedBox(),
+              state.loggedIn ? CalculatorPage(state: state) : const SizedBox(),
               widget.website,
             ],
           ),
@@ -182,6 +192,11 @@ class _HomeState extends State<Home> {
                   NavigationDestination(
                     icon: Icon(Icons.search),
                     label: 'Suche',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.calculate_outlined),
+                    selectedIcon: Icon(Icons.calculate),
+                    label: 'Rechner',
                   ),
                 ],
               ),

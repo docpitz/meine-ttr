@@ -111,7 +111,8 @@ void main() {
       await shot('6_player');
       await t.tap(find.text('Begegnungen'));
       await t.pumpAndSettle();
-      await t.tap(find.text('TTC Musterstadt : SV Vorlage III').first);
+      // Die erste ist vom Diagramm her schon offen.
+      await t.tap(find.text('TTC Musterstadt : SV Vorlage III').at(1));
       await t.pumpAndSettle();
       await shot('7_player_matches');
       await start(DemoApi());
@@ -137,6 +138,27 @@ void main() {
       await t.drag(find.byType(CustomScrollView).last, const Offset(0, -500));
       await t.pumpAndSettle();
       await shot('8d_me_matches');
+      await start(DemoApi());
+      await t.tap(find.text('Rechner'));
+      await t.pumpAndSettle();
+      await shot('A1_calculator_empty');
+      await t.tap(find.text('Gegner suchen'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'muster');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Toni Test'));
+      await t.tap(find.text('Robin Probe'));
+      await t.pumpAndSettle();
+      await shot('A2_calculator_pick');
+      await t.tap(find.text('Fertig'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Sieg').first);
+      await t.pumpAndSettle();
+      await shot('A3_calculator');
+      await t.tap(find.text('Konstante'));
+      await t.pumpAndSettle();
+      await shot('A4_calculator_factor');
       await start(DemoApi(premium: false));
       await t.tap(find.text('Toni Test'));
       await t.pumpAndSettle();

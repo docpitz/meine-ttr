@@ -73,7 +73,7 @@ class _PlayerPageState extends State<PlayerPage>
   final _stripKey = GlobalKey();
   late final _tabs = TabController(length: 2, vsync: this)
     ..addListener(_tabChanged);
-  late final _store = MatchStore(state, player, own: _own);
+  late final _store = state.matchesOf(player);
   int _tab = 0;
 
   Points? _points;
@@ -124,7 +124,6 @@ class _PlayerPageState extends State<PlayerPage>
     _settle?.cancel();
     if (_forced) SystemChrome.setPreferredOrientations([]);
     _tabs.dispose();
-    _store.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -141,7 +140,7 @@ class _PlayerPageState extends State<PlayerPage>
 
   Future<void> _loadPoints() async {
     try {
-      final p = await state.api.points(player);
+      final p = await state.pointsOf(player);
       if (mounted) setState(() => _points = p);
     } catch (e, s) {
       if (mounted) setState(() => _pointsError = AppState.describe(e, s));
@@ -152,7 +151,7 @@ class _PlayerPageState extends State<PlayerPage>
     TtrHistory? history;
     String? error;
     try {
-      history = await state.api.history(player, own: _own);
+      history = await state.historyOf(player);
       if (history != null) await _store.prefill(history.events);
     } catch (e, s) {
       error = AppState.describe(e, s);
@@ -211,13 +210,14 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   /// Fragt erst ab, wenn der Finger kurz ruht: Beim Wischen kämen sonst
-  /// Hunderte Abfragen zusammen, und die Webseite begrenzt sie.
+  /// Hunderte Abfragen zusammen, und die Webseite begrenzt sie. Einmal
+  /// begonnen, läuft der Abruf auch beim Weiterwischen zu Ende.
   void _loadSelected() {
     _settle?.cancel();
     if (_shown.isEmpty || !state.isPremium) return;
     final e = _shown[_selected];
     if (_store[e] != null) return;
-    _settle = Timer(const Duration(milliseconds: 350), () => _store.load(e));
+    _settle = Timer(const Duration(milliseconds: 200), () => _store.load(e));
   }
 
   void _retryPoints() {
@@ -281,6 +281,27 @@ class _PlayerPageState extends State<PlayerPage>
           ),
         ),
         actions: [
+          if (!_own)
+            ListenableBuilder(
+              listenable: state.calculator,
+              builder: (context, _) {
+                final added = state.calculator.contains(player);
+                return IconButton(
+                  tooltip: added ? 'Aus dem Rechner nehmen' : 'In den Rechner',
+                  isSelected: added,
+                  icon: const Icon(Icons.calculate_outlined),
+                  selectedIcon: const Icon(Icons.calculate),
+                  // Ohne Punkte: aus Begegnungen kommen die von damals mit.
+                  onPressed: () => state.calculator.toggle(
+                    Player(
+                      id: player.id,
+                      name: player.name,
+                      club: _points?.club ?? player.club,
+                    ),
+                  ),
+                );
+              },
+            ),
           if (widget.depth > 1)
             IconButton(
               tooltip: 'Zum Anfang',

@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'calculator.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Ein Suchfeld für Personen und Vereine.
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.state});
+  const SearchPage({super.key, required this.state, this.pick});
   final AppState state;
+
+  /// Siehe [PlayerTile.pick].
+  final Calculator? pick;
 
   @override
   State<SearchPage> createState() => SearchPageState();
@@ -25,6 +29,16 @@ class SearchPageState extends State<SearchPage> {
   bool _failed = false;
   bool _busy = false;
   bool _showClubs = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pick != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) onShown();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -167,11 +181,16 @@ class SearchPageState extends State<SearchPage> {
                     padding: const EdgeInsets.only(bottom: 24),
                     itemCount: _showClubs ? r.clubs.length : r.players.length,
                     itemBuilder: (_, i) => _showClubs
-                        ? _ClubTile(club: r.clubs[i], state: widget.state)
+                        ? _ClubTile(
+                            club: r.clubs[i],
+                            state: widget.state,
+                            pick: widget.pick,
+                          )
                         : PlayerTile(
                             player: r.players[i],
                             state: widget.state,
                             showClub: true,
+                            pick: widget.pick,
                           ),
                   ),
                 ),
@@ -182,7 +201,8 @@ class SearchPageState extends State<SearchPage> {
 }
 
 class _ClubTile extends StatelessWidget {
-  const _ClubTile({required this.club, required this.state});
+  const _ClubTile({required this.club, required this.state, this.pick});
+  final Calculator? pick;
   final Club club;
   final AppState state;
 
@@ -194,7 +214,7 @@ class _ClubTile extends StatelessWidget {
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => ClubPage(club: club, state: state),
+          builder: (_) => ClubPage(club: club, state: state, pick: pick),
         ),
       ),
       child: Container(
@@ -232,7 +252,15 @@ class _ClubTile extends StatelessWidget {
 }
 
 class ClubPage extends StatefulWidget {
-  const ClubPage({super.key, required this.club, required this.state});
+  const ClubPage({
+    super.key,
+    required this.club,
+    required this.state,
+    this.pick,
+  });
+
+  /// Siehe [PlayerTile.pick].
+  final Calculator? pick;
   final Club club;
   final AppState state;
 
@@ -243,14 +271,14 @@ class ClubPage extends StatefulWidget {
 class _ClubPageState extends State<ClubPage> {
   late Future<List<Player>> _players = _load();
 
-  Future<List<Player>> _load() => widget.state.api.clubPlayers(
-    widget.club,
-    current: widget.state.isPremium,
-  );
+  Future<List<Player>> _load() => widget.state.playersOf(widget.club);
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Verein')),
+    appBar: AppBar(
+      title: const Text('Verein'),
+      actions: [if (widget.pick != null) const PickDone()],
+    ),
     body: SafeArea(
       bottom: false,
       child: FutureBuilder(
@@ -290,6 +318,7 @@ class _ClubPageState extends State<ClubPage> {
                 player: players[i - 1],
                 state: widget.state,
                 position: i,
+                pick: widget.pick,
               );
             },
           );

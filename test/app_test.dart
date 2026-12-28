@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mytischtennis/main.dart';
 import 'package:mytischtennis/src/app_state.dart';
+import 'package:mytischtennis/src/calculator.dart';
 import 'package:mytischtennis/src/demo_api.dart';
 import 'package:mytischtennis/src/models.dart';
 import 'package:mytischtennis/src/mytt_api.dart';
@@ -11,14 +14,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _CountingApi extends DemoApi {
   int calls = 0;
+  int histories = 0;
+
+  /// Hält Antworten zurück, bis der Test sie freigibt.
+  Completer<void>? gate;
+
+  @override
+  Future<TtrHistory?> history(Player player, {required bool own}) {
+    histories++;
+    return super.history(player, own: own);
+  }
 
   @override
   Future<List<SingleMatch>> matches(
     TtrEvent event,
     Player player, {
     required bool own,
-  }) {
+  }) async {
     if (!own) calls++;
+    if (!own) await gate?.future;
     return super.matches(event, player, own: own);
   }
 }
@@ -345,6 +359,86 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('Begonnene Abrufe laufen zu Ende und bleiben gemerkt', (t) async {
+    final api = _CountingApi();
+    await pump(t, api);
+    Future<void> open() async {
+      await t.tap(find.text('Toni Test'));
+      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump();
+    }
+
+    await open();
+    final start = api.calls;
+    final gate = api.gate = Completer<void>();
+    // Laden beginnt, dann weiter zur nächsten, dann Seite zu.
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.byTooltip('Vorherige Begegnung'));
+      await t.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    }
+    expect(api.calls, start + 2);
+    await t.tap(find.byType(BackButton));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    gate.complete();
+    await t.pumpAndSettle();
+
+    await open();
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.byTooltip('Vorherige Begegnung'));
+      await t.pump();
+      expect(find.text('Robin Probe'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 400));
+    }
+    expect(api.calls, start + 2);
+    expect(api.histories, 1);
+  });
+
+  testWidgets('Begegnungen zeigen Laden und Geladenes aus dem Diagramm', (
+    t,
+  ) async {
+    final api = _CountingApi();
+    await pump(t, api);
+    final gate = api.gate = Completer<void>();
+    await t.tap(find.text('Toni Test'));
+    // Der Kreis dreht sich, bis der Test die Antwort freigibt.
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.calls, 1);
+    await t.tap(find.text('Begegnungen'));
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Robin Probe'), findsOneWidget);
+    expect(api.calls, 1);
+
+    // Von Hand geöffnet: auch hier der Kreis, danach kein neuer Abruf.
+    final second = api.gate = Completer<void>();
+    final card = find.text('Offene Stadtmeisterschaften').first;
+    await t.ensureVisible(card);
+    await t.tap(card);
+    await t.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    second.complete();
+    await t.pumpAndSettle();
+    expect(api.calls, 2);
+    await t.tap(card);
+    await t.pumpAndSettle();
+    await t.tap(card);
+    await t.pumpAndSettle();
+    expect(api.calls, 2);
+  });
+
   testWidgets('Begegnungen: nach Saison, fremde zum Aufklappen', (t) async {
     await pump(t, DemoApi());
     await t.tap(find.text('Toni Test'));
@@ -352,10 +446,11 @@ void main() {
     await t.tap(find.text('Begegnungen'));
     await t.pumpAndSettle();
     expect(find.textContaining('Saison 20'), findsWidgets);
-    expect(find.text('Robin Probe'), findsNothing);
-    await t.tap(find.text('TTC Musterstadt : SV Vorlage III').first);
-    await t.pumpAndSettle();
+    // Die neueste ist vom Diagramm her schon geladen, die übrigen sind zu.
     expect(find.text('Robin Probe'), findsOneWidget);
+    await t.tap(find.text('TTC Musterstadt : SV Vorlage III').at(1));
+    await t.pumpAndSettle();
+    expect(find.text('Robin Probe'), findsNWidgets(2));
   });
 
   testWidgets('Ältere Saisons sind zu und klappen auf', (t) async {
@@ -481,6 +576,111 @@ void main() {
     expect(other.calls, 3);
   });
 
+  test('TTR-Rechner: Beispiele aus der alten App', () {
+    List<({int points, bool won})> list(List<int> won, List<int> lost) => [
+      for (final p in won) (points: p, won: true),
+      for (final p in lost) (points: p, won: false),
+    ];
+    // Tabelle des DTTB.
+    expect(winChance(1650, 1500), closeTo(.9091, .0001));
+    expect(winChance(1650, 1750), closeTo(.1773, .0001));
+    expect(ttrChange(1615, 16, list([1593], [])), 7);
+    expect(
+      ttrChange(
+        1576,
+        16,
+        list([1625, 1581, 1562, 1635, 1594, 1651, 1688], [1645]),
+      ),
+      68,
+    );
+    expect(ttrChange(1662, 16, list([1512], [1630, 1512])), -23);
+    expect(ttrChange(1170, 24, list([921, 837, 789, 1121, 857, 926], [])), 9);
+  });
+
+  String textOf(WidgetTester t, String key) =>
+      t.widget<Text>(find.byKey(Key(key))).data!;
+
+  testWidgets('Rechner: von Hand, Konstante bleibt, Zurücksetzen', (t) async {
+    final s = await pump(t, DemoApi());
+    await t.tap(find.text('Rechner'));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'result'), '1542');
+    await t.tap(find.text('Von Hand'));
+    await t.pumpAndSettle();
+    expect(find.text('Punkte eintragen'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, '1542');
+    await t.pumpAndSettle();
+    expect(find.text('Siegchance 50 %'), findsOneWidget);
+    expect(textOf(t, 'change'), '−8');
+    await t.tap(find.text('Sieg'));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'result'), '1550');
+
+    expect(textOf(t, 'factor'), '16');
+    await t.tap(find.text('Konstante'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Unter 16'));
+    await t.tap(find.text('Weniger als 30 gewertete Einzel'));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'factor'), '28');
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'factor'), '28');
+    expect(textOf(t, 'change'), '+14');
+
+    await t.enterText(find.byType(TextField).first, '');
+    await t.pumpAndSettle();
+    expect(textOf(t, 'result'), '–');
+    await t.tap(find.byTooltip('Zurücksetzen'));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'result'), '1542');
+    expect(s.calculator.duels, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(AppState(s.api, prefs).calculator.factor, 28);
+    await s.logout();
+    expect(AppState(s.api, prefs).calculator.factor, 16);
+  });
+
+  testWidgets('Rechner: Gegner aus der Suche, Punkte werden nachgeladen', (
+    t,
+  ) async {
+    final s = await pump(t, _SparseApi());
+    await t.tap(find.text('Rechner'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gegner suchen'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'muster');
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+    final toni = s.calculator;
+    await t.tap(find.text('Toni Test'));
+    await t.tap(find.text('Robin Probe'));
+    await t.pumpAndSettle();
+    expect(toni.duels.map((d) => (d.points, d.quarterly)), [
+      (1688, false),
+      (1602, true),
+    ]);
+    await t.tap(find.text('Robin Probe'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Fertig'));
+    await t.pumpAndSettle();
+    expect(find.text('Toni Test'), findsOneWidget);
+    expect(find.text('Robin Probe'), findsNothing);
+    expect(textOf(t, 'change'), '−2');
+  });
+
+  testWidgets('Spielerseite: in den Rechner und wieder heraus', (t) async {
+    final s = await pump(t, DemoApi());
+    await t.tap(find.text('Toni Test'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('In den Rechner'));
+    await t.pumpAndSettle();
+    expect(s.calculator.duels.single.points, 1688);
+    await t.tap(find.byTooltip('Aus dem Rechner nehmen'));
+    await t.pumpAndSettle();
+    expect(s.calculator.duels, isEmpty);
+  });
+
   testWidgets('Suche meldet Verbindungsfehler', (t) async {
     final api = DemoApi();
     await pump(t, api);
@@ -534,7 +734,27 @@ void main() {
       t.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(t.view.reset);
       addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-      await pump(t, DemoApi(stress: true));
+      final s = await pump(t, DemoApi(stress: true));
+      await t.tap(find.text('Rechner'));
+      await s.calculator.toggle(DemoApi.players.first);
+      s.calculator.addEmpty();
+      await t.pumpAndSettle();
+      final page = find.byType(ListView).last;
+      await t.drag(page, const Offset(0, -2000));
+      await t.pumpAndSettle();
+      await t.drag(page, const Offset(0, 4000));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const Key('factor')));
+      await t.tap(find.byKey(const Key('factor')));
+      await t.pumpAndSettle();
+      expect(find.text('Änderungskonstante'), findsOneWidget);
+      await t.drag(find.byType(ListView).last, const Offset(0, -2000));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Meine Punkte').last);
+      await t.pumpAndSettle();
       await t.tap(find.text('Verein'));
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));

@@ -11,7 +11,8 @@ final _day = DateFormat('dd.MM.yyyy');
 
 String formatDay(DateTime? d) => d == null ? 'Ohne Datum' : _day.format(d);
 
-/// Lädt Einzel je Begegnung und merkt sie sich, solange die Seite offen ist.
+/// Lädt Einzel je Begegnung und merkt sie sich, bis die App beendet
+/// wird. Angefangene Abrufe laufen immer zu Ende.
 class MatchStore extends ChangeNotifier {
   MatchStore(this.state, this.player, {required this.own});
   final AppState state;
@@ -21,18 +22,18 @@ class MatchStore extends ChangeNotifier {
   final _lists = <TtrEvent, List<SingleMatch>>{};
   final _errors = <TtrEvent, String>{};
   final _loading = <TtrEvent>{};
-  bool _disposed = false;
 
   /// Von Hand auf- oder zugeklappt; übersteht das Wegscrollen.
   final toggled = <TtrEvent, bool>{};
 
   List<SingleMatch>? operator [](TtrEvent e) => _lists[e];
   String? error(TtrEvent e) => _errors[e];
+  bool loading(TtrEvent e) => _loading.contains(e);
 
   /// Übernimmt mitgelieferte Einzel, ganz ohne Abfrage.
   Future<void> prefill(List<TtrEvent> events) async {
     for (final e in events) {
-      if (e.hasMatches) {
+      if (e.hasMatches && !_lists.containsKey(e)) {
         _lists[e] = await state.api.matches(e, player, own: own);
       }
     }
@@ -40,20 +41,15 @@ class MatchStore extends ChangeNotifier {
 
   Future<void> load(TtrEvent e) async {
     if (_lists.containsKey(e) || !_loading.add(e)) return;
-    if (_errors.remove(e) != null) notifyListeners();
+    _errors.remove(e);
+    notifyListeners();
     try {
       _lists[e] = await state.api.matches(e, player, own: own);
     } catch (error, s) {
       _errors[e] = AppState.describe(error, s);
     }
     _loading.remove(e);
-    if (!_disposed) notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+    notifyListeners();
   }
 }
 
@@ -77,12 +73,15 @@ class MatchRows extends StatelessWidget {
       // So hoch wie das Ergebnis, damit beim Wischen nichts springt.
       return SizedBox(
         height: 57.0 * (event.won + event.lost).clamp(1, 8),
-        child: const Center(
-          child: SizedBox.square(
-            dimension: 24,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
-          ),
-        ),
+        // Der Kreis erscheint erst, wenn wirklich geladen wird.
+        child: store.loading(event)
+            ? const Center(
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+              )
+            : null,
       );
     }
     if (error != null) return Hint(error, onAction: () => store.load(event));
@@ -134,6 +133,7 @@ class MatchStripe extends StatelessWidget {
       );
     }
     if (matches == null) {
+      if (!store.loading(event)) return const SizedBox.shrink();
       return const Center(
         child: SizedBox.square(
           dimension: 20,
@@ -290,8 +290,9 @@ class _MatchTile extends StatelessWidget {
   }
 }
 
-/// Eine Begegnung als Karte. Liegen die Einzel schon vor, ist sie offen;
-/// sonst werden sie erst beim Aufklappen abgefragt.
+/// Eine Begegnung als Karte. Liegen die Einzel schon vor oder laden gerade,
+/// auch vom Diagramm aus, ist sie offen; sonst werden sie erst beim
+/// Aufklappen abgefragt.
 class EventCard extends StatefulWidget {
   const EventCard({
     super.key,
@@ -308,8 +309,15 @@ class EventCard extends StatefulWidget {
 }
 
 class _EventCardState extends State<EventCard> {
-  bool get _open =>
-      widget.store.toggled[widget.event] ?? widget.event.hasMatches;
+  bool get _open {
+    final e = widget.event;
+    final store = widget.store;
+    return store.toggled[e] ??
+        (e.hasMatches ||
+            store[e] != null ||
+            store.loading(e) ||
+            store.error(e) != null);
+  }
 
   void _toggle() {
     final open = !_open;

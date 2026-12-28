@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'calculator.dart';
+import 'matches.dart';
 import 'models.dart';
 import 'mytt_api.dart';
 
@@ -139,6 +141,46 @@ class AppState extends ChangeNotifier {
   }
 
   late final points = PointsLoader(api);
+  late final calculator = Calculator(this, _prefs);
+
+  final _cache = <String, Future<Object?>>{};
+  final _matches = <String, MatchStore>{};
+
+  /// Lädt jede Sache nur einmal, bis die App beendet wird oder sich jemand
+  /// abmeldet. Der Abruf läuft auch weiter, wenn die Seite schon zu ist.
+  /// Nach einem Fehler darf es der nächste Aufruf wieder versuchen.
+  Future<T> _once<T>(String key, Future<T> Function() load) {
+    final hit = _cache[key];
+    if (hit != null) return hit as Future<T>;
+    final future = _cache[key] = load();
+    future.then(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_cache[key], future)) _cache.remove(key);
+      },
+    );
+    return future;
+  }
+
+  Future<Points> pointsOf(Player p) {
+    // Vielleicht schon für eine Liste geholt.
+    final known = points[p];
+    if (known != null && (known.ttr ?? known.qttr) != null) {
+      return Future.value(known);
+    }
+    return _once('points/${p.key}', () => api.points(p));
+  }
+
+  Future<TtrHistory?> historyOf(Player p) =>
+      _once('history/${p.key}', () => api.history(p, own: isMe(p)));
+
+  Future<List<Player>> playersOf(Club c) => _once(
+    'club/${c.federation}/${c.number}/$isPremium',
+    () => api.clubPlayers(c, current: isPremium),
+  );
+
+  MatchStore matchesOf(Player p) =>
+      _matches[p.key] ??= MatchStore(this, p, own: isMe(p));
 
   Future<void> refresh() async {
     if (loading) return;
@@ -253,9 +295,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> _clear() async {
     points.clear();
+    _cache.clear();
+    _matches.clear();
     profile = null;
     clubPlayers = null;
     teams = null;
+    await calculator.clear();
     await _prefs.remove(_cacheKey);
   }
 

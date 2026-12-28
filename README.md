@@ -5,7 +5,8 @@
 Kleine private Flutter-App (iOS, Android) für mytischtennis.de: eigene Punkte,
 eigene Mannschaft, eigener Verein und eine Suche nach Personen und Vereinen. Jeder
 Spieler hat einen Verlauf (Diagramm zum Wischen, quer im Vollbild) und eine Liste
-aller Begegnungen; Gegner darin führen zu deren Seite.
+aller Begegnungen; Gegner darin führen zu deren Seite. Der TTR-Rechner sagt voraus,
+wie sich die Punkte durch einen Spieltag ändern.
 
     flutter run                          # echte App
     flutter run -t lib/main_demo.dart    # Demo mit erfundenen Daten
@@ -23,7 +24,7 @@ ist auf anderen Rechnern anzupassen.
 - `lib/src/mytt_api.dart` ruft die Daten in dieser Sitzung über interne,
   undokumentierte Adressen ab. Ändert sich die Webseite, ist nur diese Datei
   anzupassen.
-- Gespeichert wird nur das eigene Profil, keine Daten anderer Personen.
+- Gespeichert werden nur das eigene Profil und die Angaben zur Änderungskonstante, keine Daten anderer Personen.
 - Tagesaktuelle TTR-Werte und Verläufe anderer gibt es wie auf der Webseite nur mit Premium.
 
 ## Nutzung
