@@ -56,8 +56,33 @@ class DemoApi implements MyttApi {
   }
 
   @override
-  Future<List<Player>> clubPlayers(Club club, {required bool current}) async {
+  Future<RankingInfo?> rankingInfo(
+    Player player, {
+    required bool current,
+  }) async {
     _check();
+    return (games: player.key == '4' ? 12 : 200, inactive: false, club: club);
+  }
+
+  /// Robin ist unter 21, Kim unter 16.
+  static final _born = {
+    '2': DateTime.now().year - 18,
+    '4': DateTime.now().year - 13,
+  };
+
+  @override
+  Future<List<Player>> clubPlayers(
+    Club club, {
+    required bool current,
+    int? bornFrom,
+  }) async {
+    _check();
+    if (bornFrom != null) {
+      return [
+        for (final p in players)
+          if ((_born[p.key] ?? 1990) >= bornFrom) p,
+      ];
+    }
     return [
       if (stress)
         const Player(

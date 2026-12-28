@@ -86,6 +86,10 @@ Future<void> main() async {
     await step('Punkte Gegner', () => api.points(opponent));
     await check('Gegner', opponent, false);
   }
+  await step(
+    'Ranglistendaten',
+    () => api.rankingInfo(me, current: profile.isPremium),
+  );
   final teams = await step('Mannschaften', api.ownTeams);
   out('  Aufstellung: ${teams?.map((t) => t.players.length).toList()}');
   final members = teams?.expand((t) => t.players).toList() ?? [];
@@ -99,6 +103,14 @@ Future<void> main() async {
   out('  eigener Verein gefunden: ${club != null}');
   if (club != null) {
     await step('Vereinsliste', () => api.clubPlayers(club, current: true));
+    await step(
+      'Vereinsliste unter 21',
+      () => api.clubPlayers(
+        club,
+        current: true,
+        bornFrom: DateTime.now().year - 20,
+      ),
+    );
   }
   await step('Personensuche', () => api.searchPlayers('Müller'));
   out('ENDE');

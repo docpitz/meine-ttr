@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
-import 'calculator.dart';
 import 'models.dart';
 import 'player_page.dart';
 import 'theme.dart';
@@ -128,6 +127,24 @@ class PlayerName extends StatelessWidget {
   );
 }
 
+/// Antippen wählt Personen aus, statt ihre Seite zu öffnen.
+class PlayerPick {
+  const PlayerPick({
+    required this.changes,
+    required this.contains,
+    required this.onTap,
+    this.enabled,
+    this.multiple = false,
+  });
+  final Listenable changes;
+  final bool Function(Player) contains;
+  final void Function(BuildContext, Player) onTap;
+  final bool Function(Player)? enabled;
+
+  /// Mehrere wählbar, beendet wird mit [PickDone].
+  final bool multiple;
+}
+
 /// Beendet die Auswahl von Gegnern, auch aus einem Verein heraus.
 class PickDone extends StatelessWidget {
   const PickDone({super.key});
@@ -150,8 +167,7 @@ class PlayerTile extends StatelessWidget {
     this.pick,
   });
 
-  /// Antippen wählt die Person für den Rechner, statt ihre Seite zu öffnen.
-  final Calculator? pick;
+  final PlayerPick? pick;
   final Player player;
   final AppState state;
   final int? position;
@@ -160,10 +176,14 @@ class PlayerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => pick == null
       ? _row(context)
-      : ListenableBuilder(listenable: pick!, builder: (c, _) => _row(c));
+      : ListenableBuilder(
+          listenable: pick!.changes,
+          builder: (c, _) => _row(c),
+        );
 
   Widget _row(BuildContext context) {
     final picked = pick?.contains(player) ?? false;
+    final enabled = pick?.enabled?.call(player) ?? true;
     final theme = Theme.of(context).textTheme;
     final isMe = state.isMe(player);
     final inset = pageInset(context);
@@ -179,9 +199,9 @@ class PlayerTile extends StatelessWidget {
         child: InkWell(
           onTap: pick == null
               ? () => PlayerPage.open(context, state, player)
-              : isMe
-              ? null
-              : () => pick!.toggle(player),
+              : enabled
+              ? () => pick!.onTap(context, player)
+              : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -190,9 +210,9 @@ class PlayerTile extends StatelessWidget {
                   Icon(
                     picked ? Icons.check_circle : Icons.circle_outlined,
                     semanticLabel: picked ? 'Ausgewählt' : 'Nicht ausgewählt',
-                    color: isMe
-                        ? Colors.transparent
-                        : Theme.of(context).colorScheme.primary,
+                    color: enabled
+                        ? Theme.of(context).colorScheme.primary
+                        : Colors.transparent,
                   ),
                   const SizedBox(width: 12),
                 ],

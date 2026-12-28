@@ -179,6 +179,48 @@ class AppState extends ChangeNotifier {
     () => api.clubPlayers(c, current: isPremium),
   );
 
+  /// Alter und Erfahrung, soweit sie sich herausfinden lassen.
+  Future<Experience> experienceOf(Player p) =>
+      _once('experience/${p.key}', () async {
+        final info = await api.rankingInfo(p, current: isPremium);
+        List<TtrEvent>? events;
+        if (isMe(p) || isPremium) {
+          try {
+            events = (await historyOf(p))?.events;
+          } on MyttException {
+            // Dann nur mit der Rangliste.
+          }
+        }
+        final club = info?.club;
+        AgeGroup? age;
+        if (club != null) {
+          age = !await _bornSince(p, club, 21)
+              ? AgeGroup.adult
+              : await _bornSince(p, club, 16)
+              ? AgeGroup.under16
+              : AgeGroup.under21;
+        }
+        final games =
+            info?.games ?? events?.fold<int>(0, (s, e) => s + e.won + e.lost);
+        return (
+          age: age,
+          fewGames: games == null ? null : games < 30,
+          longBreak:
+              afterLongBreak(events ?? [], DateTime.now()) ?? info?.inactive,
+        );
+      });
+
+  /// Das Geburtsjahr nennt die Webseite nicht, sie kann die Rangliste eines
+  /// Vereins aber danach filtern.
+  Future<bool> _bornSince(Player p, Club c, int age) async {
+    final from = bornFrom(age, DateTime.now());
+    final young = await _once(
+      'young/${c.federation}/${c.number}/$from',
+      () => api.clubPlayers(c, current: isPremium, bornFrom: from),
+    );
+    return young.any((e) => e.key == p.key);
+  }
+
   MatchStore matchesOf(Player p) =>
       _matches[p.key] ??= MatchStore(this, p, own: isMe(p));
 

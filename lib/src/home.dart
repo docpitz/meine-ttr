@@ -74,6 +74,7 @@ class _HomeState extends State<Home> {
 
   void _select(int tab) {
     setState(() => _tab = tab);
+    if (tab == 2) unawaited(state.calculator.detect());
     if (tab == 1) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _searchKey.currentState?.onShown(),

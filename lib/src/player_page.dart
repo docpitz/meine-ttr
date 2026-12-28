@@ -281,27 +281,27 @@ class _PlayerPageState extends State<PlayerPage>
           ),
         ),
         actions: [
-          if (!_own)
-            ListenableBuilder(
-              listenable: state.calculator,
-              builder: (context, _) {
-                final added = state.calculator.contains(player);
-                return IconButton(
-                  tooltip: added ? 'Aus dem Rechner nehmen' : 'In den Rechner',
-                  isSelected: added,
-                  icon: const Icon(Icons.calculate_outlined),
-                  selectedIcon: const Icon(Icons.calculate),
-                  // Ohne Punkte: aus Begegnungen kommen die von damals mit.
-                  onPressed: () => state.calculator.toggle(
-                    Player(
-                      id: player.id,
-                      name: player.name,
-                      club: _points?.club ?? player.club,
-                    ),
+          ListenableBuilder(
+            listenable: state.calculator,
+            builder: (context, _) {
+              if (state.calculator.isOwn(player)) return const SizedBox();
+              final added = state.calculator.contains(player);
+              return IconButton(
+                tooltip: added ? 'Aus dem Rechner nehmen' : 'In den Rechner',
+                isSelected: added,
+                icon: const Icon(Icons.calculate_outlined),
+                selectedIcon: const Icon(Icons.calculate),
+                // Ohne Punkte: aus Begegnungen kommen die von damals mit.
+                onPressed: () => state.calculator.toggle(
+                  Player(
+                    id: player.id,
+                    name: player.name,
+                    club: _points?.club ?? player.club,
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
+          ),
           if (widget.depth > 1)
             IconButton(
               tooltip: 'Zum Anfang',

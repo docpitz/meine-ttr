@@ -139,6 +139,10 @@ class Team {
 }
 
 typedef Points = ({int? ttr, int? qttr, String? club});
+
+/// Was die Rangliste sonst noch über eine Person weiß. [inactive]: seit
+/// einem Jahr ohne gewertetes Spiel.
+typedef RankingInfo = ({int? games, bool? inactive, Club? club});
 typedef SearchResult = ({List<Club> clubs, List<Player> players});
 
 /// Eine gewertete Veranstaltung (Mannschaftsspiel oder Turnier).

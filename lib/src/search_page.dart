@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
-import 'calculator.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -13,8 +12,7 @@ class SearchPage extends StatefulWidget {
   const SearchPage({super.key, required this.state, this.pick});
   final AppState state;
 
-  /// Siehe [PlayerTile.pick].
-  final Calculator? pick;
+  final PlayerPick? pick;
 
   @override
   State<SearchPage> createState() => SearchPageState();
@@ -202,7 +200,7 @@ class SearchPageState extends State<SearchPage> {
 
 class _ClubTile extends StatelessWidget {
   const _ClubTile({required this.club, required this.state, this.pick});
-  final Calculator? pick;
+  final PlayerPick? pick;
   final Club club;
   final AppState state;
 
@@ -259,8 +257,7 @@ class ClubPage extends StatefulWidget {
     this.pick,
   });
 
-  /// Siehe [PlayerTile.pick].
-  final Calculator? pick;
+  final PlayerPick? pick;
   final Club club;
   final AppState state;
 
@@ -277,7 +274,7 @@ class _ClubPageState extends State<ClubPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Verein'),
-      actions: [if (widget.pick != null) const PickDone()],
+      actions: [if (widget.pick?.multiple ?? false) const PickDone()],
     ),
     body: SafeArea(
       bottom: false,

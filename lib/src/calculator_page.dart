@@ -29,11 +29,13 @@ class CalculatorPage extends StatelessWidget {
               Expanded(
                 child: _PointsField(
                   key: const Key('own'),
-                  label: state.profile?.ttr == null
-                      ? 'Meine Q-TTR'
-                      : 'Meine TTR',
+                  label: [
+                    if (calc.ownPlayer == null) 'Meine',
+                    calc.ownQuarterly ? 'Q-TTR' : 'TTR',
+                  ].join(' '),
                   value: calc.own,
                   onChanged: (v) => calc.own = v,
+                  suffix: _ownAction(context, calc),
                 ),
               ),
               const SizedBox(width: 8),
@@ -58,7 +60,17 @@ class CalculatorPage extends StatelessWidget {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (_) => _OpponentPage(state: state),
+                    builder: (_) => _PickPage(
+                      title: 'Gegner wählen',
+                      state: state,
+                      pick: PlayerPick(
+                        changes: calc,
+                        contains: calc.contains,
+                        onTap: (_, p) => calc.toggle(p),
+                        enabled: (p) => !calc.isOwn(p),
+                        multiple: true,
+                      ),
+                    ),
                   ),
                 ),
                 icon: const Icon(Icons.search),
@@ -71,6 +83,49 @@ class CalculatorPage extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Lupe zum Suchen nach Namen; ist jemand gewählt, zurück zu mir.
+extension on CalculatorPage {
+  Widget _ownAction(BuildContext context, Calculator calc) {
+    if (calc.ownLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(14),
+        child: SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (calc.ownPlayer != null) {
+      return IconButton(
+        tooltip: 'Wieder meine Punkte',
+        icon: const Icon(Icons.close),
+        onPressed: () => calc.chooseOwn(null),
+      );
+    }
+    return IconButton(
+      tooltip: 'Nach Namen suchen',
+      icon: const Icon(Icons.search),
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => _PickPage(
+            title: 'Punkte übernehmen',
+            state: state,
+            pick: PlayerPick(
+              changes: calc,
+              contains: calc.isOwn,
+              onTap: (context, p) {
+                calc.chooseOwn(p);
+                Navigator.popUntil(context, (r) => r.isFirst);
+              },
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -98,7 +153,12 @@ class _Result extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Neue Punkte', style: TextStyle(fontSize: 15)),
+                  Text(
+                    ['Neue Punkte', ?calc.ownPlayer?.name].join('  ·  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15),
+                  ),
                   Text(
                     own == null || change == null ? '–' : '${own + change}',
                     key: const Key('result'),
@@ -237,7 +297,9 @@ class _PointsField extends StatefulWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.suffix,
   });
+  final Widget? suffix;
   final String label;
   final int? value;
   final ValueChanged<int?> onChanged;
@@ -275,6 +337,7 @@ class _PointsFieldState extends State<_PointsField> {
     style: Theme.of(context).textTheme.titleMedium,
     decoration: InputDecoration(
       labelText: widget.label,
+      suffixIcon: widget.suffix,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
     ),
@@ -317,11 +380,17 @@ class _FactorButton extends StatelessWidget {
                   style: theme.textTheme.titleMedium,
                 ),
               ),
-              Icon(
-                Icons.chevron_right,
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              if (calc.detecting)
+                const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
             ],
           ),
         ),
@@ -354,9 +423,28 @@ class _FactorPage extends StatelessWidget {
                 style: theme.headlineMedium,
               ),
               Text(
-                'Je höher, desto stärker ändern sich deine Punkte.',
+                [
+                  ?calc.ownPlayer?.name,
+                  if (calc.detecting)
+                    'Wird ermittelt …'
+                  else if (calc.overridden)
+                    'Von dir angepasst'
+                  else if (calc.complete)
+                    'Automatisch ermittelt'
+                  else
+                    'Nicht alles ließ sich ermitteln, bitte prüfen',
+                ].join('  ·  '),
                 style: theme.bodyMedium,
               ),
+              if (calc.overridden)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: calc.useDetected,
+                    child: const Text('Wieder automatisch'),
+                  ),
+                ),
               const SizedBox(height: 20),
               Text('Alter', style: theme.titleMedium),
               const SizedBox(height: 8),
@@ -401,20 +489,26 @@ class _FactorPage extends StatelessWidget {
   }
 }
 
-/// Die Suche, aber Antippen wählt Gegner aus.
-class _OpponentPage extends StatelessWidget {
-  const _OpponentPage({required this.state});
+/// Die Suche, aber Antippen wählt Personen aus.
+class _PickPage extends StatelessWidget {
+  const _PickPage({
+    required this.title,
+    required this.state,
+    required this.pick,
+  });
+  final String title;
+  final PlayerPick pick;
   final AppState state;
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Gegner wählen'),
-      actions: const [PickDone()],
+      title: Text(title),
+      actions: [if (pick.multiple) const PickDone()],
     ),
     body: SafeArea(
       bottom: false,
-      child: SearchPage(state: state, pick: state.calculator),
+      child: SearchPage(state: state, pick: pick),
     ),
   );
 }

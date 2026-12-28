@@ -18,7 +18,15 @@ abstract class MyttApi {
   Future<Json?> profile();
 
   /// [current] liefert die tagesaktuelle TTR (Premium), sonst die Q-TTR.
-  Future<List<Player>> clubPlayers(Club club, {required bool current});
+  /// [bornFrom] nur Personen ab diesem Geburtsjahr.
+  Future<List<Player>> clubPlayers(
+    Club club, {
+    required bool current,
+    int? bornFrom,
+  });
+
+  /// `null`, wenn die Person nicht in der Rangliste steht.
+  Future<RankingInfo?> rankingInfo(Player player, {required bool current});
   Future<List<Team>> ownTeams();
   Future<List<Club>> searchClubs(String query);
   Future<List<Player>> searchPlayers(String query);
@@ -258,7 +266,7 @@ class WebViewMyttApi implements MyttApi {
   return null;
 })(d, 0)''';
 
-  Future<({List<Player> players, int pages})> _ranking(
+  Future<({List<Player> players, int pages, List<Json> rows})> _ranking(
     Map<String, String> filter,
   ) async {
     final q = Uri(
@@ -276,7 +284,9 @@ class WebViewMyttApi implements MyttApi {
   pages: o.numberOfPages,
   hidden: o.anonymizedClickTTIds,
   entries: o.entries.map(e => ({personId: e.personId, firstname: e.firstname,
-    lastname: e.lastname, clubName: e.clubName, fedRank: e.fedRank}))}'''),
+    lastname: e.lastname, clubName: e.clubName, fedRank: e.fedRank,
+    clubNr: e.clubNr, fedNickname: e.fedNickname, matchCount: e.matchCount,
+    lastYearNoGames: e.lastYearNoGames}))}'''),
     );
     if (d is! Map) {
       throw MyttException('Die Rangliste konnte nicht gelesen werden.');
@@ -289,11 +299,47 @@ class WebViewMyttApi implements MyttApi {
           .where((p) => !_hidden.contains(p.key))
           .toList(),
       pages: asInt(d['pages']) ?? 1,
+      rows: asList(d['entries']),
     );
   }
 
   @override
-  Future<List<Player>> clubPlayers(Club club, {required bool current}) async {
+  Future<RankingInfo?> rankingInfo(
+    Player player, {
+    required bool current,
+  }) async {
+    final r = await _ranking({
+      'nu-person-id-list': player.key,
+      'current-ranking': current ? 'yes' : 'no',
+    });
+    for (final e in r.rows) {
+      if (Player.fromRanking(e).key != player.key) continue;
+      final number = asText(e['clubNr']), federation = asText(e['fedNickname']);
+      return (
+        games: asInt(e['matchCount']),
+        inactive: switch (e['lastYearNoGames']) {
+          'yes' => true,
+          'no' => false,
+          _ => null,
+        },
+        club: number == null || federation == null
+            ? null
+            : Club(
+                number: number,
+                federation: federation,
+                name: asText(e['clubName']) ?? '',
+              ),
+      );
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Player>> clubPlayers(
+    Club club, {
+    required bool current,
+    int? bornFrom,
+  }) async {
     final all = <String, Player>{};
     var pages = 1;
     for (var page = 1; page <= pages && page <= 6; page++) {
@@ -301,6 +347,7 @@ class WebViewMyttApi implements MyttApi {
         'clubnr': club.number,
         'fednickname': club.federation,
         'current-ranking': current ? 'yes' : 'no',
+        if (bornFrom != null) 'birth-range': '$bornFrom;${DateTime.now().year}',
         'page': '$page',
       });
       pages = r.pages;

@@ -669,6 +669,97 @@ void main() {
     expect(textOf(t, 'change'), '−2');
   });
 
+  test('Lange Pause und Grenzjahrgang', () {
+    final now = DateTime(2026, 12, 28);
+    TtrEvent event(int daysAgo, int games) => TtrEvent({
+      'event_date_time': now.subtract(Duration(days: daysAgo)).toString(),
+      'matches_won': games,
+      'matches_lost': 0,
+    });
+    expect(afterLongBreak([], now), isNull);
+    expect(afterLongBreak([event(400, 3)], now), isTrue);
+    expect(afterLongBreak([event(10, 3), event(20, 3)], now), isFalse);
+    expect(afterLongBreak([event(10, 3), event(500, 3)], now), isTrue);
+    expect(
+      afterLongBreak([event(10, 8), event(20, 8), event(500, 3)], now),
+      isFalse,
+    );
+    expect(bornFrom(16, now), 2011);
+    expect(bornFrom(16, DateTime(2026, 3)), 2010);
+  });
+
+  testWidgets('Rechner: Konstante der gesuchten Person, überschreibbar', (
+    t,
+  ) async {
+    final s = await pump(t, DemoApi());
+    final calc = s.calculator;
+    await t.tap(find.text('Rechner'));
+    await t.pumpAndSettle();
+    expect((calc.factor, calc.complete), (16, true));
+
+    // Robin ist unter 21, Kim unter 16 und hat erst 12 Einzel.
+    await calc.chooseOwn(DemoApi.players[1]);
+    await t.pumpAndSettle();
+    expect((calc.age, calc.factor), (AgeGroup.under21, 20));
+    await calc.chooseOwn(DemoApi.players[3]);
+    await t.pumpAndSettle();
+    expect((calc.age, calc.fewGames), (AgeGroup.under16, true));
+    expect(textOf(t, 'factor'), '28');
+
+    await t.tap(find.text('Konstante'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Automatisch ermittelt'), findsOneWidget);
+    await t.tap(find.text('Ab 21'));
+    await t.pumpAndSettle();
+    expect(calc.factor, 20);
+    expect(find.textContaining('Von dir angepasst'), findsOneWidget);
+    await t.tap(find.text('Wieder automatisch'));
+    await t.pumpAndSettle();
+    expect(calc.factor, 28);
+
+    // Angaben für andere landen nicht bei mir.
+    calc.longBreak = true;
+    await calc.chooseOwn(null);
+    await t.pumpAndSettle();
+    expect((calc.factor, calc.overridden), (16, false));
+  });
+
+  testWidgets('Rechner: eigene Punkte nach Namen suchen', (t) async {
+    final s = await pump(t, _SparseApi());
+    final calc = s.calculator;
+    await calc.toggle(DemoApi.players[0]);
+    await t.tap(find.text('Rechner'));
+    await t.pumpAndSettle();
+    Future<void> choose(String name) async {
+      await t.tap(find.byTooltip('Nach Namen suchen'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'muster');
+      await t.tap(find.byTooltip('Suchen'));
+      await t.pumpAndSettle();
+      expect(find.text('Fertig'), findsNothing);
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    // Punkte fehlen in der Liste und werden nachgeladen; nur Q-TTR.
+    await choose('Robin Probe');
+    expect(textOf(t, 'result'), '${1602 + calc.change!}');
+    expect(find.text('Neue Punkte  ·  Robin Probe'), findsOneWidget);
+    expect(calc.ownQuarterly, isTrue);
+    expect(calc.duels, hasLength(1));
+    await t.tap(find.byTooltip('Wieder meine Punkte'));
+    await t.pumpAndSettle();
+    expect(calc.own, 1542);
+
+    // Wer selbst rechnet, ist kein Gegner mehr.
+    await choose('Toni Test');
+    expect(calc.own, 1688);
+    expect(calc.duels, isEmpty);
+    await t.tap(find.byTooltip('Zurücksetzen'));
+    await t.pumpAndSettle();
+    expect(textOf(t, 'result'), '1542');
+  });
+
   testWidgets('Spielerseite: in den Rechner und wieder heraus', (t) async {
     final s = await pump(t, DemoApi());
     await t.tap(find.text('Toni Test'));
