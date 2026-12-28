@@ -32,3 +32,8 @@ ist auf anderen Rechnern anzupassen.
 Kein offizielles Angebot der myTischtennis GmbH. Deren AGB (Ziffer 9.2.4)
 schränken das Auslesen von Daten ein. Nur privat mit dem eigenen Konto nutzen und
 vor einer Veröffentlichung die Erlaubnis einholen.
+
+## Lizenz
+
+Der Quellcode steht unter der [MIT-Lizenz](LICENSE). Sie gilt nicht für Daten und
+Marken der myTischtennis GmbH; der Hinweis unter „Nutzung“ bleibt davon unberührt.
