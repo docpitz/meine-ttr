@@ -129,7 +129,7 @@ void main() {
       t.view.physicalSize = const Size(402 * 2, 874 * 2);
       t.view.padding = const FakeViewPadding(top: 118, bottom: 68);
       await t.pumpAndSettle();
-      await t.tap(find.text('Alle'));
+      await t.tap(find.text('Alles'));
       await t.pumpAndSettle();
       await shot('8c_me_all');
       await t.tap(find.text('Begegnungen'));

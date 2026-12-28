@@ -7,6 +7,77 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'models.dart';
 import 'mytt_api.dart';
 
+/// Holt Punkte einzeln nach. Die Rangliste, aus der ganze Listen kommen,
+/// lässt viele Personen aus, etwa wenn sie länger nicht gespielt haben.
+///
+/// Die Webseite erlaubt nur 360 Abfragen in 30 Minuten. Deshalb fragen nur
+/// sichtbare Zeilen an, und ein Teil bleibt für alles andere frei.
+class PointsLoader extends ChangeNotifier {
+  PointsLoader(this.api);
+  final MyttApi api;
+
+  static const _parallel = 3;
+  static const _limit = 180;
+  static const _window = Duration(minutes: 30);
+
+  final _known = <String, Points>{};
+  final _queue = <String, Player>{};
+  final _running = <String>{};
+  final _times = <DateTime>[];
+  DateTime? _pausedUntil;
+  int _session = 0;
+
+  Points? operator [](Player p) => _known[p.key];
+
+  void request(Player p) {
+    if (_known.containsKey(p.key) || _running.contains(p.key)) return;
+    _queue[p.key] = p;
+    _next();
+  }
+
+  /// Die Zeile ist nicht mehr zu sehen.
+  void cancel(Player p) => _queue.remove(p.key);
+
+  void clear() {
+    _session++;
+    _known.clear();
+    _queue.clear();
+  }
+
+  void _next() {
+    final now = DateTime.now();
+    _times.removeWhere((t) => now.difference(t) > _window);
+    if (_pausedUntil?.isAfter(now) ?? false) return;
+    while (_queue.isNotEmpty &&
+        _running.length < _parallel &&
+        _times.length < _limit) {
+      final p = _queue.remove(_queue.keys.first)!;
+      _times.add(now);
+      _running.add(p.key);
+      unawaited(_load(p, _session));
+    }
+  }
+
+  Future<void> _load(Player p, int session) async {
+    Points? points;
+    try {
+      points = await api.points(p);
+    } on NoPointsException {
+      points = (ttr: null, qttr: null, club: null);
+    } catch (_) {
+      // Keine Verbindung oder zu viele Abfragen: erst einmal Ruhe geben.
+      _pausedUntil = DateTime.now().add(const Duration(minutes: 1));
+      _queue.clear();
+    }
+    _running.remove(p.key);
+    if (points != null && session == _session) {
+      _known[p.key] = points;
+      notifyListeners();
+    }
+    _next();
+  }
+}
+
 class AppState extends ChangeNotifier {
   AppState(this.api, this._prefs) {
     _restore();
@@ -66,6 +137,8 @@ class AppState extends ChangeNotifier {
     debugPrint('Abruf fehlgeschlagen: $e\n$s');
     return 'Die Daten konnten nicht geladen werden.';
   }
+
+  late final points = PointsLoader(api);
 
   Future<void> refresh() async {
     if (loading) return;
@@ -179,6 +252,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _clear() async {
+    points.clear();
     profile = null;
     clubPlayers = null;
     teams = null;

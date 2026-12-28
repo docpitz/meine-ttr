@@ -10,6 +10,31 @@ import 'theme.dart';
 import 'ttr_chart.dart';
 import 'widgets.dart';
 
+/// Zeitraum der Statistik. Im Diagramm haben Begegnungen trotzdem gleichen
+/// Abstand.
+enum _Range {
+  halfYear('6 Mon.', '6 Monate', 6),
+  year('1 Jahr', '1 Jahr', 12),
+  threeYears('3 Jahre', '3 Jahre', 36),
+  all('Alles', 'Alles', null);
+
+  const _Range(this.label, this.spoken, this.months);
+  final String label;
+  final String spoken;
+  final int? months;
+
+  /// [all] ist nach Datum sortiert, Älteste zuerst.
+  List<TtrEvent> of(List<TtrEvent> all) {
+    if (months == null) return all;
+    final now = DateTime.now();
+    final from = DateTime(now.year, now.month - months!, now.day);
+    return [
+      for (final e in all)
+        if (e.date?.isAfter(from) ?? false) e,
+    ];
+  }
+}
+
 /// Punkte eines Spielers mit zwei Seiten: „Verlauf“ (Diagramm, darunter die
 /// gewählte Begegnung) und „Begegnungen“ (alle, nach Saison). Gegner öffnen
 /// wieder eine solche Seite.
@@ -61,8 +86,7 @@ class _PlayerPageState extends State<PlayerPage>
   List<TtrEvent> _all = const [];
   List<TtrEvent> _shown = const [];
 
-  /// So viele letzte Begegnungen zeigt das Diagramm, 0 = alle.
-  int _count = 50;
+  _Range _range = _Range.year;
   int _selected = 0;
   Timer? _settle;
 
@@ -142,19 +166,23 @@ class _PlayerPageState extends State<PlayerPage>
         for (final e in (history?.events ?? const <TtrEvent>[]).reversed)
           if (e.ttrAfter != null) e,
       ];
-      _show(_all.length > 50 ? 50 : 0);
+      // Ein Jahr; nach längerer Pause so viel, dass etwas zu sehen ist.
+      _show(
+        [
+          _Range.year,
+          _Range.threeYears,
+        ].firstWhere((r) => r.of(_all).length > 1, orElse: () => _Range.all),
+      );
       if (history != null && history.events.isNotEmpty) {
         _openSeasons.add(history.events.first.season);
       }
     });
   }
 
-  void _show(int count) {
+  void _show(_Range range) {
     final before = _shown.isEmpty ? null : _shown[_selected];
-    _count = count;
-    _shown = count == 0 || count >= _all.length
-        ? _all
-        : _all.sublist(_all.length - count);
+    _range = range;
+    _shown = range.of(_all);
     final i = before == null ? -1 : _shown.indexOf(before);
     _selected = i < 0 ? _shown.length - 1 : i;
     _loadSelected();
@@ -174,12 +202,6 @@ class _PlayerPageState extends State<PlayerPage>
         ? _resultKey.currentContext?.size?.height ?? 0
         : 0,
   );
-
-  List<int> get _counts => [
-    for (final n in const [20, 50, 100])
-      if (n < _all.length) n,
-    0,
-  ];
 
   void _select(int i) {
     setState(() => _selected = i);
@@ -391,26 +413,20 @@ class _PlayerPageState extends State<PlayerPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_all.length > 20) ...[
-          Choice(
-            options: [
-              for (final n in _counts)
-                if (n > 0)
-                  option(
-                    n,
-                    MediaQuery.sizeOf(context).width < 390 ||
-                            MediaQuery.textScalerOf(context).scale(15) > 15.5
-                        ? '$n'
-                        : 'Letzte $n',
-                    spoken: 'Letzte $n Begegnungen',
-                  ),
-              option(0, 'Alle', spoken: 'Alle Begegnungen'),
-            ],
-            selected: _count,
-            onChanged: (n) => setState(() => _show(n)),
-          ),
-          const SizedBox(height: 12),
-        ],
+        Choice(
+          options: [
+            for (final r in _Range.values)
+              option(
+                r,
+                r.label,
+                spoken: r.spoken,
+                enabled: r.of(_all).isNotEmpty,
+              ),
+          ],
+          selected: _range,
+          onChanged: (r) => setState(() => _show(r)),
+        ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
@@ -535,32 +551,29 @@ class _PlayerPageState extends State<PlayerPage>
                     ),
                     const SizedBox(width: 10),
                     if (e.delta != null) DeltaText(e.delta!),
-                    if (_counts.length > 1)
-                      PopupMenuButton<int>(
-                        tooltip: 'Zeitraum wählen',
-                        initialValue: _count,
-                        onSelected: (n) => setState(() => _show(n)),
-                        itemBuilder: (_) => [
-                          for (final n in _counts)
-                            PopupMenuItem(
-                              value: n,
-                              child: Text(n == 0 ? 'Alle' : 'Letzte $n'),
-                            ),
-                        ],
-                        child: SizedBox(
-                          height: 48,
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 16),
-                              Text(
-                                _count == 0 ? 'Alle' : 'Letzte $_count',
-                                style: theme.labelLarge,
-                              ),
-                              const Icon(Icons.arrow_drop_down),
-                            ],
+                    PopupMenuButton<_Range>(
+                      tooltip: 'Zeitraum wählen',
+                      initialValue: _range,
+                      onSelected: (r) => setState(() => _show(r)),
+                      itemBuilder: (_) => [
+                        for (final r in _Range.values)
+                          PopupMenuItem(
+                            value: r,
+                            enabled: r.of(_all).isNotEmpty,
+                            child: Text(r.spoken),
                           ),
+                      ],
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 16),
+                            Text(_range.label, style: theme.labelLarge),
+                            const Icon(Icons.arrow_drop_down),
+                          ],
                         ),
                       ),
+                    ),
                     _step(-1),
                     _step(1),
                   ],

@@ -37,6 +37,11 @@ abstract class MyttApi {
   Future<void> logout();
 }
 
+/// Die Person ist bekannt, hat aber keine (sichtbaren) Punkte.
+class NoPointsException extends MyttException {
+  NoPointsException() : super('Keine Punkte gefunden.');
+}
+
 /// Führt Abfragen innerhalb der eingebetteten Webseite aus. Die Anmeldung
 /// (inkl. Captcha) passiert auf der echten Seite, die App sieht weder Passwort
 /// noch Sitzungscookies.
@@ -394,7 +399,7 @@ class WebViewMyttApi implements MyttApi {
       '/api/player-popup/${Uri.encodeComponent(player.id)}',
     );
     final p = d is Map && d['ok'] == true ? d['player'] : null;
-    if (p is! Map) throw MyttException('Keine Punkte gefunden.');
+    if (p is! Map) throw NoPointsException();
     return (
       ttr: p['ttrLocked'] == true ? null : asPoints(p['ttr']),
       qttr: asPoints(p['qttr']),

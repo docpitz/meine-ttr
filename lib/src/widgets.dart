@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
@@ -146,11 +148,7 @@ class PlayerTile extends StatelessWidget {
     final inset = pageInset(context);
     final large = largeText(context);
     final points = player.points == null
-        ? Icon(
-            Icons.chevron_right,
-            size: 20,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          )
+        ? _LazyPoints(key: ValueKey(player.key), player: player, state: state)
         : Text('${player.points}', style: theme.titleMedium);
     final numberWidth = MediaQuery.textScalerOf(context).scale(28);
     return Padding(
@@ -214,6 +212,76 @@ class PlayerTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Punkte, die in der Liste fehlten und einzeln nachgeladen werden, sobald
+/// die Zeile kurz zu sehen ist.
+class _LazyPoints extends StatefulWidget {
+  const _LazyPoints({super.key, required this.player, required this.state});
+  final Player player;
+  final AppState state;
+
+  @override
+  State<_LazyPoints> createState() => _LazyPointsState();
+}
+
+class _LazyPointsState extends State<_LazyPoints> {
+  Timer? _wait;
+
+  PointsLoader get _loader => widget.state.points;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_loader[widget.player] == null) {
+      _wait = Timer(
+        const Duration(milliseconds: 300),
+        () => _loader.request(widget.player),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _loader.cancel(widget.player);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _loader,
+    builder: (context, _) {
+      final theme = Theme.of(context);
+      final p = _loader[widget.player];
+      if (p == null) {
+        return Icon(
+          Icons.chevron_right,
+          size: 20,
+          color: theme.colorScheme.onSurfaceVariant,
+        );
+      }
+      final ttr = widget.state.isPremium ? p.ttr : null;
+      final value = ttr ?? p.qttr;
+      if (value == null) {
+        return Text(
+          '–',
+          semanticsLabel: 'Keine Punkte',
+          style: theme.textTheme.bodyMedium,
+        );
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text('$value', style: theme.textTheme.titleMedium),
+          // Zwischen lauter TTR-Werten muss das dabeistehen.
+          if (ttr == null && widget.state.isPremium)
+            Text('Q-TTR', style: theme.textTheme.bodySmall),
+        ],
+      );
+    },
+  );
 }
 
 /// Überschrift einer Liste, rechts optional die Einheit der Zahlen.

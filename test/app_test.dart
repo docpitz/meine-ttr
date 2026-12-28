@@ -5,6 +5,7 @@ import 'package:mytischtennis/main.dart';
 import 'package:mytischtennis/src/app_state.dart';
 import 'package:mytischtennis/src/demo_api.dart';
 import 'package:mytischtennis/src/models.dart';
+import 'package:mytischtennis/src/mytt_api.dart';
 import 'package:mytischtennis/src/ttr_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,6 +49,26 @@ class _OnlyQttrApi extends DemoApi {
           {...e.json, 'ttr_after': null, 'ttr_delta': null},
       ],
     });
+  }
+}
+
+/// Die Rangliste kennt niemanden, nur die Einzelabfrage.
+class _SparseApi extends DemoApi {
+  int calls = 0;
+  bool limited = false;
+
+  @override
+  Future<Map<String, int>> pointsFor(List<Player> players) async => {};
+
+  @override
+  Future<Points> points(Player player) async {
+    calls++;
+    if (limited) throw MyttException('Zu viele Abfragen.');
+    return switch (player.key) {
+      '1' => (ttr: 1688, qttr: 1675, club: null),
+      '2' => (ttr: null, qttr: 1602, club: null),
+      _ => throw NoPointsException(),
+    };
   }
 }
 
@@ -125,6 +146,16 @@ void main() {
     await pump(t, DemoApi(pause: const Duration(days: 600)));
     await t.tap(find.text('Verlauf'));
     await t.pumpAndSettle();
+    // Leere Zeiträume sind gesperrt, der erste mit Begegnungen ist gewählt.
+    int shown() => t.widget<TtrChart>(find.byType(TtrChart)).events.length;
+    final threeYears = shown();
+    await t.tap(find.text('1 Jahr'));
+    await t.pumpAndSettle();
+    expect(shown(), threeYears);
+    await t.tap(find.text('Alles'));
+    await t.pumpAndSettle();
+    expect(shown(), 130);
+    expect(threeYears, lessThan(130));
     expect(find.byType(TtrChart), findsOneWidget);
     expect(find.text('Toni Test'), findsWidgets);
   });
@@ -212,7 +243,7 @@ void main() {
     expect(find.byType(TtrChart), findsOneWidget);
     // Zurück an den Anfang, aus jeder Tiefe.
     expect(find.byTooltip('Zum Anfang'), findsOneWidget);
-    for (final r in ['Letzte 20', 'Letzte 100', 'Alle']) {
+    for (final r in ['6 Mon.', '3 Jahre', 'Alles']) {
       await t.tap(find.text(r));
       await t.pumpAndSettle();
     }
@@ -352,9 +383,9 @@ void main() {
     expect(calls.last, hasLength(2));
     phone(t, const Size(915, 412));
     await t.pumpAndSettle();
-    await t.tap(find.text('Letzte 50'));
+    await t.tap(find.text('1 Jahr'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Alle').last);
+    await t.tap(find.text('Alles').last);
     await t.pumpAndSettle();
     expect(t.widget<TtrChart>(find.byType(TtrChart)).events, hasLength(130));
     await t.binding.handlePopRoute();
@@ -380,6 +411,45 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('nur Premium'), findsOneWidget);
     expect(find.byType(TtrChart), findsNothing);
+  });
+
+  Future<void> searchMuster(WidgetTester t) async {
+    await t.tap(find.text('Suche'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'muster');
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Suche lädt fehlende Punkte einzeln nach', (t) async {
+    final api = _SparseApi();
+    await pump(t, api);
+    await searchMuster(t);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(find.text('1688'), findsOneWidget);
+    expect(find.text('1602'), findsOneWidget);
+    expect(find.text('Q-TTR'), findsOneWidget);
+    expect(find.text('–'), findsOneWidget);
+    expect(api.calls, 3);
+  });
+
+  test('Nachladen hält sich an die Grenze und pausiert bei Fehlern', () async {
+    final api = _SparseApi();
+    final loader = PointsLoader(api);
+    for (var i = 1; i <= 400; i++) {
+      loader.request(Player(id: 'NU$i', name: '$i'));
+    }
+    await pumpEventQueue(times: 2000);
+    expect(api.calls, 180);
+
+    final other = _SparseApi()..limited = true;
+    final paused = PointsLoader(other);
+    for (var i = 1; i <= 50; i++) {
+      paused.request(Player(id: 'NU$i', name: '$i'));
+    }
+    await pumpEventQueue(times: 500);
+    expect(other.calls, 3);
   });
 
   testWidgets('Suche meldet Verbindungsfehler', (t) async {
