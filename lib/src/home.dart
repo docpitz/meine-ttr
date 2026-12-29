@@ -225,7 +225,7 @@ class _Welcome extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
             child: Text(
-              'Deine Punkte, deine Mannschaft, dein Verein. '
+              'Deine Punkte, dein Verein. '
               'Dein Passwort gibst du nur auf der Webseite ein.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium

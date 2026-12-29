@@ -90,11 +90,6 @@ Future<void> main() async {
     'Ranglistendaten',
     () => api.rankingInfo(me, current: profile.isPremium),
   );
-  final teams = await step('Mannschaften', api.ownTeams);
-  out('  Aufstellung: ${teams?.map((t) => t.players.length).toList()}');
-  final members = teams?.expand((t) => t.players).toList() ?? [];
-  final pts = await step('Punkte Mannschaft', () => api.pointsFor(members));
-  out('  ${pts?.length} von ${members.length}');
   final clubs = await step(
     'Vereinssuche',
     () => api.searchClubs(profile.clubName ?? ''),
@@ -102,7 +97,14 @@ Future<void> main() async {
   final club = clubs?.where((c) => c.name == profile.clubName).firstOrNull;
   out('  eigener Verein gefunden: ${club != null}');
   if (club != null) {
-    await step('Vereinsliste', () => api.clubPlayers(club, current: true));
+    final members = await step(
+      'Vereinsliste',
+      () => api.clubPlayers(club, current: true),
+    );
+    await step(
+      'Punkte mehrerer Personen',
+      () => api.pointsFor(members?.take(5).toList() ?? []),
+    );
     await step(
       'Vereinsliste unter 21',
       () => api.clubPlayers(

@@ -102,18 +102,6 @@ class DemoApi implements MyttApi {
   }
 
   @override
-  Future<List<Team>> ownTeams() async => [
-    Team(
-      name: 'Erwachsene',
-      league: 'Bezirksliga',
-      players: [
-        for (final p in players.take(5))
-          Player(id: p.id, name: p.name), // wie im Original ohne Punkte
-      ],
-    ),
-  ];
-
-  @override
   Future<List<Club>> searchClubs(String query) async {
     _check();
     return const [club];

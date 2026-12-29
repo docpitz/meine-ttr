@@ -117,15 +117,6 @@ void main() {
     expect((p.name, p.club, p.points), ('A B', 'C', 1500));
   });
 
-  test('Doppelt genannte Personen erscheinen einmal', () {
-    final list = distinctPlayers([
-      Player(id: 'NU1', name: 'A'),
-      Player(id: 'NU2', name: 'B'),
-      Player(id: 'NU01', name: 'A'),
-    ]);
-    expect(list.map((p) => p.name), ['A', 'B']);
-  });
-
   test('Anonyme Personen werden erkannt', () {
     final keys = hiddenKeys([
       {'clickTTId': 'NU12'},
@@ -146,13 +137,10 @@ void main() {
     expect(asMatchList(null), isEmpty);
   });
 
-  testWidgets('eigene Punkte, Mannschaft mit Punkten, Verein', (t) async {
+  testWidgets('eigene Punkte und Verein', (t) async {
     await pump(t, DemoApi());
     expect(myPoints(t), '1542');
-    expect(find.text('Erwachsene'), findsOneWidget);
-    expect(find.text('1688'), findsOneWidget); // aus der Vereinsliste ergänzt
-    await t.tap(find.text('Verein'));
-    await t.pumpAndSettle();
+    expect(find.text('1688'), findsOneWidget);
     expect(find.text('8 Personen'), findsOneWidget);
   });
 
@@ -276,7 +264,7 @@ void main() {
     await t.tap(find.byTooltip('Zum Anfang'));
     await t.pumpAndSettle();
     expect(myPoints(t), '1542');
-    expect(find.text('Erwachsene'), findsOneWidget);
+    expect(find.text('8 Personen'), findsOneWidget);
   });
 
   testWidgets('Wischen im Diagramm zeigt die Begegnung darunter', (t) async {
@@ -845,8 +833,6 @@ void main() {
       await t.tap(find.byType(BackButton));
       await t.pumpAndSettle();
       await t.tap(find.text('Meine Punkte').last);
-      await t.pumpAndSettle();
-      await t.tap(find.text('Verein'));
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(FilledButton, 'Verlauf'));
       await t.pumpAndSettle();

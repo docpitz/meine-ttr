@@ -120,24 +120,6 @@ Set<String> hiddenKeys(List<Object?> list) => {
     if (asText(e is Map ? e['clickTTId'] : e) case final id?) playerKey(id),
 };
 
-/// Jede Person nur einmal, die erste Nennung zählt.
-List<Player> distinctPlayers(List<Player> list) {
-  final seen = <String>{};
-  return [
-    for (final p in list)
-      if (seen.add(p.key)) p,
-  ];
-}
-
-class Team {
-  const Team({required this.name, required this.players, this.league});
-  final String name;
-  final String? league;
-
-  /// In Aufstellungsreihenfolge.
-  final List<Player> players;
-}
-
 typedef Points = ({int? ttr, int? qttr, String? club});
 
 /// Was die Rangliste sonst noch über eine Person weiß. [inactive]: seit

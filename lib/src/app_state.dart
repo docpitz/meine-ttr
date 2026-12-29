@@ -92,11 +92,9 @@ class AppState extends ChangeNotifier {
 
   Profile? profile;
   List<Player>? clubPlayers;
-  List<Team>? teams;
   bool loading = false;
   String? error;
   String? clubError;
-  String? teamError;
 
   /// Zählt bei jeder Abmeldung hoch, damit laufende Abrufe verfallen.
   int _session = 0;
@@ -228,7 +226,7 @@ class AppState extends ChangeNotifier {
     if (loading) return;
     final session = _session;
     loading = true;
-    error = clubError = teamError = null;
+    error = clubError = null;
     notifyListeners();
     try {
       final json = await api.profile();
@@ -241,9 +239,6 @@ class AppState extends ChangeNotifier {
       await _prefs.setString(_cacheKey, jsonEncode(json));
       notifyListeners();
       await _loadClub(session);
-      if (session != _session) return;
-      notifyListeners();
-      await _loadTeams(session);
     } catch (e, s) {
       if (session == _session) error = describe(e, s);
     } finally {
@@ -280,41 +275,6 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadTeams(int session) async {
-    try {
-      final own = await api.ownTeams();
-      if (session != _session) return;
-      // Aufstellungen enthalten keine Punkte, die Vereinsliste schon.
-      final points = {
-        for (final p in clubPlayers ?? <Player>[]) p.key: p.points,
-      };
-      // Wer inzwischen woanders spielt, fehlt in der Vereinsliste.
-      final missing = [
-        for (final t in own)
-          for (final p in t.players)
-            if (points[p.key] == null) p,
-      ];
-      if (isPremium && missing.isNotEmpty) {
-        try {
-          points.addAll(await api.pointsFor(missing));
-        } on MyttException {
-          // Dann eben erst beim Antippen.
-        }
-        if (session != _session) return;
-      }
-      teams = [
-        for (final t in own)
-          Team(
-            name: t.name,
-            league: t.league,
-            players: [for (final p in t.players) p.withPoints(points[p.key])],
-          ),
-      ];
-    } catch (e, s) {
-      if (session == _session) teamError = describe(e, s);
-    }
-  }
-
   /// Sucht Vereine und Personen zugleich.
   Future<SearchResult> search(String query) async {
     final (clubs, players) = await (
@@ -341,7 +301,6 @@ class AppState extends ChangeNotifier {
     _matches.clear();
     profile = null;
     clubPlayers = null;
-    teams = null;
     await calculator.clear();
     await _prefs.remove(_cacheKey);
   }

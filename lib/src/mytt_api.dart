@@ -27,7 +27,6 @@ abstract class MyttApi {
 
   /// `null`, wenn die Person nicht in der Rangliste steht.
   Future<RankingInfo?> rankingInfo(Player player, {required bool current});
-  Future<List<Team>> ownTeams();
   Future<List<Club>> searchClubs(String query);
   Future<List<Player>> searchPlayers(String query);
 
@@ -357,53 +356,6 @@ class WebViewMyttApi implements MyttApi {
     }
     return all.values.toList()
       ..sort((a, b) => (b.points ?? 0).compareTo(a.points ?? 0));
-  }
-
-  @override
-  Future<List<Team>> ownTeams() async {
-    final own = await _fetch(
-      r'/rankings/ttr-rechner?_data=routes%2F%24',
-      pick: _find(
-        'o.clubNumber && o.organization',
-        '{club: o.clubNumber, org: o.organization, teams: o.teamIds}',
-      ),
-    );
-    if (own is! Map || own['teams'] is! List) return [];
-    final ids = {for (final id in own['teams'] as List) '$id'};
-    if (ids.isEmpty) return [];
-    final q = Uri(
-      queryParameters: {
-        'clubNumber': '${own['club']}',
-        'organization': '${own['org']}',
-      },
-    ).query;
-    // Die Liste kennt nur die laufende Saison. Wer pausiert, ist noch der
-    // letzten Mannschaft zugeordnet; deren Aufstellung gibt es trotzdem.
-    final current = {
-      for (final t in asList(await _fetch('/api/ttr/teams?$q', pick: 'd.data')))
-        '${t['team_id']}': t,
-    };
-    final teams = <Team>[];
-    for (final id in ids) {
-      final t = current[id];
-      final players = await _fetch(
-        '/api/ttr/team/players?teamId=${Uri.encodeQueryComponent(id)}',
-        pick: 'd.data',
-      );
-      // Die Webseite nennt manche Personen mehrfach.
-      final lineup = distinctPlayers(_searchPlayers(players));
-      if (lineup.isEmpty) continue;
-      teams.add(
-        Team(
-          name: asText(t?['team_name']) ?? 'Meine Mannschaft',
-          league: t == null
-              ? 'Letzte gemeldete Aufstellung'
-              : asText(t['league_name']),
-          players: lineup,
-        ),
-      );
-    }
-    return teams;
   }
 
   List<Player> _searchPlayers(Object? list) => asList(list)

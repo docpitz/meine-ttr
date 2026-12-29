@@ -3,7 +3,7 @@
 <img src="assets/logo.png" width="96" alt="Logo">
 
 Kleine private Flutter-App (iOS, Android) für mytischtennis.de: eigene Punkte,
-eigene Mannschaft, eigener Verein und eine Suche nach Personen und Vereinen. Jeder
+eigener Verein und eine Suche nach Personen und Vereinen. Jeder
 Spieler hat einen Verlauf (Diagramm zum Wischen, quer im Vollbild) und eine Liste
 aller Begegnungen; Gegner darin führen zu deren Seite. Der TTR-Rechner sagt voraus,
 wie sich die Punkte durch einen Spieltag ändern.

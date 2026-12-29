@@ -93,10 +93,7 @@ void main() {
       await t.pumpAndSettle();
       await shot('1_welcome');
       await start(DemoApi());
-      await shot('2_team');
-      await t.tap(find.text('Verein'));
-      await t.pumpAndSettle();
-      await shot('3_club');
+      await shot('2_club');
       await t.tap(find.text('Suche'));
       await t.pumpAndSettle();
       await shot('4_search_empty');
